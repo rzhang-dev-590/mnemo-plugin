@@ -36,7 +36,9 @@ def _available(cfg: Config) -> str | None:
 def schedule_add(args: dict, ctx: Context) -> Result:
     cfg = ctx.config
     tz = ctx.tz or cfg.schedule_tz or "UTC"
-    chat = ctx.chat if isinstance(ctx.chat, int) and ctx.chat > 0 else None
+    # Any conversation number is sent back to mnemo as is: positive for a numeric key (a Telegram chat), negative for a text
+    # key (the web page, a script). Only "unknown" (None) falls back to mnemo's default conversation.
+    chat = ctx.chat if isinstance(ctx.chat, int) and not isinstance(ctx.chat, bool) and ctx.chat != 0 else None
     try:
         t = get_store(cfg).add(label=args["label"], prompt=args["prompt"], at=args["time"], days=args.get("days"),
                                on=args.get("date"), tz=tz, chat=chat)
@@ -54,7 +56,7 @@ def schedule_list(args: dict, ctx: Context) -> Result:
     tasks, hist = st.list(), list(st.history)
     parts = ["\n".join(describe(t) for t in tasks) if tasks else "目前没有待执行的定时任务。"]
     if hist:
-        parts.append("最近执行记录（一次性任务执行后会从上面的列表消失，只在这里留痕；“已提交”表示已交给 mnemo，结果会发到 Telegram）：\n"
+        parts.append("最近执行记录（一次性任务执行后会从上面的列表消失，只在这里留痕；“已提交”表示已交给 mnemo，结果会发回创建它的那个对话）：\n"
                      + "\n".join(describe_history(h) for h in hist[-5:]))
     return Result(text="\n\n".join(parts))
 

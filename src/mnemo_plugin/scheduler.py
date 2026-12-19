@@ -2,7 +2,7 @@
 
 A task is "at HH:MM [on these weekdays | on this date] in this time zone, run this prompt". When it is due the
 scheduler calls mnemo's POST /v1/trigger; mnemo then runs a normal turn (persona, memory, search, plugin tools)
-and sends the result to Telegram. Nothing here talks to the model.
+and the result goes to the conversation the task was created in. Nothing here talks to the model.
 """
 from __future__ import annotations
 
@@ -202,7 +202,7 @@ class TransientError(Exception):
 def http_trigger(cfg: Config) -> Trigger:
     def fire(task: dict) -> None:
         body: dict = {"prompt": task["prompt"], "label": task["label"]}
-        if isinstance(task.get("chat"), int) and task["chat"] > 0:
+        if isinstance(task.get("chat"), int) and not isinstance(task["chat"], bool) and task["chat"] != 0:
             body["chat"] = task["chat"]
         req = urllib.request.Request(cfg.mnemo_url + "/v1/trigger", data=json.dumps(body).encode(), method="POST",
                                      headers={"Content-Type": "application/json", "Authorization": "Bearer " + cfg.mnemo_api_key})

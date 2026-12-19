@@ -257,6 +257,10 @@ def test_http_trigger_request_shape_and_error_classes(mnemo):
     assert path == "/v1/trigger" and auth == "Bearer k" and body == {"prompt": "p", "label": "L", "chat": 42}
     fire({"prompt": "p", "label": "L", "chat": None})
     assert "chat" not in _Mnemo.seen[1][2]
+    fire({"prompt": "p", "label": "L", "chat": -4611686018427387000})   # a text-keyed conversation: sent back unchanged
+    assert _Mnemo.seen[2][2]["chat"] == -4611686018427387000
+    fire({"prompt": "p", "label": "L", "chat": 0})
+    assert "chat" not in _Mnemo.seen[3][2]
     _Mnemo.status = 401
     with pytest.raises(PermanentError):
         fire({"prompt": "p", "label": "L"})
@@ -271,7 +275,7 @@ def test_http_trigger_request_shape_and_error_classes(mnemo):
 
 def tool_ctx(tmp_path, **env):
     cfg = make_cfg(MNEMO_URL="http://x", MNEMO_API_KEY="k", DATA_DIR=str(tmp_path), **env)
-    return Context(config=cfg, chat=42, channel="telegram", tz="America/Vancouver")
+    return Context(config=cfg, chat=42, channel="api", tz="America/Vancouver")
 
 
 def test_tools_are_disabled_without_mnemo_settings():
@@ -297,20 +301,32 @@ def test_tools_end_to_end(tmp_path):
         T["schedule_remove"].func({"target": "晨报"}, ctx)
 
 
-def test_negative_api_chat_is_not_stored(tmp_path):
+def test_text_keyed_conversation_number_is_kept(tmp_path):
+    """The web page's conversation has a negative number; the result of its tasks must come back to it, not to mnemo's default one."""
     from mnemo_plugin.registry import all_tools
+    from mnemo_plugin.scheduler import get_store
 
     ctx = tool_ctx(tmp_path)
     ctx.chat, ctx.channel = -123456, "api"
     all_tools()["schedule_add"].func({"label": "a", "prompt": "b", "time": "08:00"}, ctx)
+    assert get_store(ctx.config).list()[0]["chat"] == -123456
+
+
+def test_unknown_conversation_is_not_stored(tmp_path):
+    from mnemo_plugin.registry import all_tools
     from mnemo_plugin.scheduler import get_store
-    assert get_store(ctx.config).list()[0]["chat"] is None
+
+    for chat in (None, 0):
+        ctx = tool_ctx(tmp_path)
+        ctx.chat, ctx.channel = chat, "api"
+        all_tools()["schedule_add"].func({"label": f"a{chat}", "prompt": "b", "time": "08:00"}, ctx)
+    assert [t["chat"] for t in get_store(ctx.config).list()] == [None, None]
 
 
 def test_server_passes_tz_to_tools(server, tmp_path):
     srv, c = server(MNEMO_URL="http://x", MNEMO_API_KEY="k", DATA_DIR=str(tmp_path))
     st, res = c.req("POST", "/v1/tools/schedule_add", {"arguments": {"label": "L", "prompt": "P", "time": "09:00"},
-                                                       "context": {"chat": 5, "channel": "telegram", "tz": "Asia/Shanghai"}})
+                                                       "context": {"chat": 5, "channel": "api", "tz": "Asia/Shanghai"}})
     assert st == 200 and "Asia/Shanghai" in res["text"]
     st, res = c.req("POST", "/v1/tools/schedule_add", {"arguments": {"label": "L2", "prompt": "P", "time": "9", "days": ["funday"]}})
     assert st == 400
@@ -347,7 +363,7 @@ def test_list_tool_shows_history(tmp_path):
 
 def test_add_and_remove_send_a_direct_notice(server, tmp_path):
     srv, c = server(MNEMO_URL="http://x", MNEMO_API_KEY="k", DATA_DIR=str(tmp_path))
-    ctx = {"chat": 5, "channel": "telegram", "tz": "America/Vancouver"}
+    ctx = {"chat": 5, "channel": "api", "tz": "America/Vancouver"}
     st, res = c.req("POST", "/v1/tools/schedule_add", {"arguments": {"label": "晨报", "prompt": "P", "time": "7:30"}, "context": ctx})
     assert st == 200 and res["notify"].startswith("✅ 已创建定时任务") and "07:30" in res["notify"] and "晨报" in res["notify"]
     st, res = c.req("POST", "/v1/tools/schedule_remove", {"arguments": {"target": "晨报"}, "context": ctx})

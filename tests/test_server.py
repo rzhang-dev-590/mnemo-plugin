@@ -42,7 +42,7 @@ def test_list_requires_token_and_hides_unavailable(server):
 def test_call_passes_arguments_and_context(server):
     _, c = server()
     code, res = c.call("t_echo", {"text": "hi"})
-    assert code == 200 and res == {"text": "hi|7|telegram", "files": []}
+    assert code == 200 and res == {"text": "hi|7|api", "files": []}
 
 
 def test_errors_are_json_and_do_not_leak(server):
@@ -120,7 +120,7 @@ def test_example_extra_tool_works(server):
     code, res = c.call("make_ics", {"title": "交作业, 线代;", "date": "2026-11-13", "time": "09:30", "minutes": 90})
     assert code == 200 and res["files"][0]["name"] == "event.ics"
     ics = c.file(res).decode()
-    assert "DTSTART:20261113T093000" in ics and "DTEND:20261113T110000" in ics and "交作业\\, 线代\;" in ics and ics.count("\r\n") >= 9
+    assert "DTSTART:20261113T093000" in ics and "DTEND:20261113T110000" in ics and "交作业\\, 线代\\;" in ics and ics.count("\r\n") >= 9
     code, res = c.call("make_ics", {"title": "x", "date": "13/11/2026"})
     assert code == 400
     assert c.call("make_ics", {"title": "全天", "date": "2026-11-13"})[0] == 200

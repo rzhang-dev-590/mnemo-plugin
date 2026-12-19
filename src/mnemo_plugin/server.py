@@ -2,11 +2,11 @@
 
     GET  /healthz                 -> {"ok": true, ...}                     (no auth)
     GET  /v1/tools                -> {"tools": [{"name", "description", "parameters"}], "events": ["user_message", ...]}
-    POST /v1/tools/{name}         <- {"arguments": {...}, "context": {"chat": 1, "channel": "telegram", "tz": "America/Vancouver"}}
+    POST /v1/tools/{name}         <- {"arguments": {...}, "context": {"chat": 1, "channel": "api", "tz": "America/Vancouver"}}
                                   -> {"text": "...", "files": [{"name", "mime", "data": "<base64>"}]}  or {"error": "..."}
     POST /v1/files                <- {"name": "a.zip", "mime": "application/zip", "data": "<base64>", "context": {...}}   (a file the user sent)
                                   -> {"text": "..."}  or {"error": "..."};  404 when no file receiver is enabled
-    POST /v1/events               <- {"type": "turn_done", "chat": 1, "channel": "telegram", "at": "<RFC3339>", "tz": "...", "data": {...}}
+    POST /v1/events               <- {"type": "turn_done", "chat": 1, "channel": "api", "at": "<RFC3339>", "tz": "...", "data": {...}}
                                   -> 204 (handlers registered with @event run; none registered = ignored)
 
 Every /v1 request needs "Authorization: Bearer $PLUGIN_TOKEN".

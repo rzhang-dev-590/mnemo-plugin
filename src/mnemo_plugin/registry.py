@@ -25,14 +25,14 @@ class File:
 class Result:
     text: str = ""
     files: list[File] = field(default_factory=list)
-    notify: str = ""      # shown to the user right away by mnemo (Telegram only), not routed through the model
+    notify: str = ""      # shown to the user right away by mnemo as a notice event (web page, Telegram bridge), not routed through the model
 
 
 @dataclass
 class Context:
     config: Config
-    chat: int | None = None
-    channel: str = ""     # "telegram" or "api"
+    chat: int | None = None   # the conversation number: positive for a numeric key (a Telegram chat), negative for a text key (web page)
+    channel: str = ""     # always "api" with current mnemo; older versions also sent "telegram"
     tz: str = ""          # the user's IANA time zone as configured in mnemo ("" = unknown)
 
 
@@ -51,7 +51,7 @@ _TOOLS: dict[str, Tool] = {}
 
 @dataclass
 class FileHandler:
-    """Receives files the user sends to the bot (mnemo forwards them to POST /v1/files)."""
+    """Receives files the user sends from any frontend (mnemo forwards them to POST /v1/files)."""
     name: str
     func: Callable[[str, str, bytes, Context], Result]    # (file name, mime, data, ctx) -> Result(text=what the model is told)
     available: Callable[[Config], str | None] = lambda cfg: None

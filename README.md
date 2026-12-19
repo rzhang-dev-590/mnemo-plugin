@@ -6,7 +6,7 @@
 
 ## 中文
 
-[mnemo](https://github.com/rzhang-dev-590/mnemo)（自托管 Telegram 机器人）的工具插件服务。mnemo 自己不做文档处理；它在启动时向本服务询问“有哪些工具”，把这些工具交给大模型，模型决定何时调用，生成的文件由 mnemo 直接发到 Telegram。
+[mnemo](https://github.com/rzhang-dev-590/mnemo)（自托管的对话引擎，前端可以是内置网页、Telegram 桥或任何 HTTP 客户端）的工具插件服务。mnemo 自己不做文档处理；它在启动时向本服务询问“有哪些工具”，把这些工具交给大模型，模型决定何时调用，生成的文件由 mnemo 交给正在跟随该对话的前端（网页下载、Telegram 里作为文档发出）。
 
 内置工具：
 
@@ -18,7 +18,7 @@
 | `pdf_create` | Markdown → PDF（XeLaTeX，中文、公式、代码块、目录） | pandoc + XeLaTeX |
 | `latex_create` | 编译完整 `.tex`（xelatex / lualatex / pdflatex），失败时把日志里的错误返回给模型重试，成功时 PDF 与源码一起发出 | TeX Live |
 | `image_generate` | 调用 OpenAI 兼容的 `/images/generations`（本地 Stable Diffusion / FLUX 网关等） | 需要你自己有图像后端 |
-| `schedule_add` / `schedule_list` / `schedule_remove` | 定时任务：对 bot 说“每天 7:30 给我发晨报，内容是……”，它自己建；说“取消晨报”就删。到点由本服务调用 mnemo 的 `/v1/trigger`，bot 带着记忆、搜索和其它工具完成任务并发到 Telegram | mnemo 开启 API（`MNEMO_URL`、`MNEMO_API_KEY`）+ 数据卷 |
+| `schedule_add` / `schedule_list` / `schedule_remove` | 定时任务：对 bot 说“每天 7:30 给我发晨报，内容是……”，它自己建；说“取消晨报”就删。到点由本服务调用 mnemo 的 `/v1/trigger`，bot 带着记忆、搜索和其它工具完成任务，结果发回创建任务的那个对话（网页、Telegram 都行） | mnemo 开启 API（`MNEMO_URL`、`MNEMO_API_KEY`）+ 数据卷 |
 | `dev_exec` | 通过 SSH 在你的开发容器里执行一条命令（编译、跑测试、处理文件），返回退出码和输出；每次调用都写审计日志 | `DEV_SSH_HOST` + 私钥 + paramiko（镜像已带） |
 
 DeepSeek 没有图像生成模型，所以 `image_generate` 只有在设置了 `IMAGE_BASE_URL` 时才出现。缺少依赖的工具不会出现在列表里，原因见 `GET /healthz`。
@@ -52,7 +52,7 @@ PLUGIN_TOKEN=<与上面相同，openssl rand -hex 24 生成>
 
 ### 配置（环境变量）
 
-见 [`.env.example`](.env.example)。常用的：`PLUGIN_TOKEN`（必填；不设置服务拒绝启动，除非 `PLUGIN_ALLOW_ANONYMOUS=true`）、`MAX_CONCURRENCY`（同时处理的调用数，默认 2）、`TOOL_TIMEOUT`、`MAX_FILE_MB`（默认 30，Telegram 机器人上限 50）、`DOCX_CJK_FONT`、`PDF_CJK_FONT`、`IMAGE_*`、`MNEMO_URL` / `MNEMO_API_KEY` / `DATA_DIR`（定时任务）。
+见 [`.env.example`](.env.example)。常用的：`PLUGIN_TOKEN`（必填；不设置服务拒绝启动，除非 `PLUGIN_ALLOW_ANONYMOUS=true`）、`MAX_CONCURRENCY`（同时处理的调用数，默认 2）、`TOOL_TIMEOUT`、`MAX_FILE_MB`（默认 30；mnemo 会丢弃超过 40 MB 的文件）、`DOCX_CJK_FONT`、`PDF_CJK_FONT`、`IMAGE_*`、`MNEMO_URL` / `MNEMO_API_KEY` / `DATA_DIR`（定时任务）。
 
 ### 定时任务
 
@@ -80,7 +80,7 @@ DEV_SSH_ROOT=/workspace/ai            # 默认工作目录；cwd 参数只能在
 DEV_SSH_MAX_TIMEOUT=300               # 单条命令上限（秒）
 DEV_SSH_MAX_OUTPUT_KB=32
 DEV_INBOX=inbox                      # 你发给机器人的文件存到 DEV_SSH_ROOT/inbox/
-DEV_UPLOAD_MAX_MB=20                 # 单个文件上限（Telegram 下载上限本身是 20 MB）
+DEV_UPLOAD_MAX_MB=20                 # 单个文件上限（mnemo 自己最多收 20 MB）
 ```
 
 - 首次连接时记录开发容器的主机密钥到 `$DATA_DIR/dev_known_hosts`，之后不一致就拒绝连接（容器重建且没挂 host key 卷时，删掉该文件即可）。
@@ -91,7 +91,7 @@ DEV_UPLOAD_MAX_MB=20                 # 单个文件上限（Telegram 下载上�
 
 ### 自己写工具
 
-**Python**：写一个 `.py` 放进目录，挂载到 `EXTRA_TOOLS_DIR`（compose 里 `./extra_tools:/extra_tools:ro`），重启插件容器，在 Telegram 里 `/plugins reload`。不需要改本项目，也不需要重新构建镜像。
+**Python**：写一个 `.py` 放进目录，挂载到 `EXTRA_TOOLS_DIR`（compose 里 `./extra_tools:/extra_tools:ro`），重启插件容器，在聊天里发 `/plugins reload`。不需要改本项目，也不需要重新构建镜像。
 
 ```python
 from mnemo_plugin import tool, Result, File, ToolError
@@ -103,7 +103,7 @@ from mnemo_plugin import tool, Result, File, ToolError
 })
 def word_count(args, ctx):          # ctx.chat / ctx.channel / ctx.config
     n = len(args["text"].split())
-    return Result(text=f"{n} 个词")            # 要发文件：Result(text=..., files=[File(name, mime, bytes)])，Result(notify="…") 会立刻原样发给用户（仅 Telegram）
+    return Result(text=f"{n} 个词")            # 要发文件：Result(text=..., files=[File(name, mime, bytes)])，Result(notify="…") 会立刻原样发给用户（作为通知事件，网页和 Telegram 桥都会显示）
 ```
 
 参数按 JSON Schema 的常用子集校验（type、required、enum、items、minItems/maxItems、maxLength），出错时模型会看到明确的中文提示。抛出 `ToolError("原因")` 会把原因原样交给模型，让它修正后重试；其他异常只写日志，不泄露给模型。`examples/extra_tools/hello.py` 是一个完整例子（生成 `.ics` 日历事件）。
@@ -131,12 +131,12 @@ GET  /v1/tools
      "events": ["user_message", "turn_done"]}        # "events" 可选：想收到哪些对话事件，见上
 
 POST /v1/tools/{name}
-  ← {"arguments": {...}, "context": {"chat": 123, "channel": "telegram"}}      # channel: "telegram" 或 "api"
+  ← {"arguments": {...}, "context": {"chat": 123, "channel": "api"}}      # chat：会话号，数字键（Telegram 用户 ID）为正，文字键（网页）为负；channel 目前恒为 "api"
   → 200 {"text": "给模型看的结果", "notify": "（可选）立刻原样发给用户的一句话", "files": [{"name": "a.docx", "mime": "...", "data": "<base64>"}]}
   → 非 200 / 或带 "error"：{"error": "给模型看的原因"}
 
 POST /v1/events                                                               # 可选，只有声明了 "events" 才会收到
-  ← {"type": "turn_done", "chat": 123, "channel": "telegram", "at": "<RFC3339>", "tz": "America/Vancouver", "data": {...}}
+  ← {"type": "turn_done", "chat": 123, "channel": "api", "at": "<RFC3339>", "tz": "America/Vancouver", "data": {...}}
   → 2xx（或 404 表示不关心）
 ```
 
@@ -153,7 +153,7 @@ POST /v1/events                                                               # 
 
 - 文档里**不能插入图片**（刻意如此，见上）。`image_generate` 生成的图片单独发给用户。
 - 还不能**读取**用户发来的文件（Word / PDF / Excel 的内容）——这需要 mnemo 先支持接收文件，后续再做。
-- Excel 里的公式不在服务端计算，要在 Excel / WPS 打开时才有结果（Telegram 内置预览看不到）。
+- Excel 里的公式不在服务端计算，要在 Excel / WPS 打开时才有结果（聊天软件里的内置预览看不到）。
 - PowerPoint 使用 pandoc 默认模板，中文字体由 PowerPoint 自动回退；版式朴素。
 - 已验证环境：Ubuntu 24.04（pandoc 3.1、TeX Live 2023、Python 3.12）上的 53 项测试。**Dockerfile 与 GitHub Actions 的构建流程没有实际构建过**，首次构建请留意日志；`image_generate` 只对照假后端测过，没连过真实的图像服务。
 
@@ -168,7 +168,7 @@ PLUGIN_TOKEN=dev python -m mnemo_plugin
 
 ## English
 
-A tool plugin server for [mnemo](https://github.com/rzhang-dev-590/mnemo), the self-hosted Telegram bot. mnemo does no document work itself: at startup it asks this service which tools exist, offers them to the LLM, and the files a tool produces are sent straight to Telegram.
+A tool plugin server for [mnemo](https://github.com/rzhang-dev-590/mnemo), the self-hosted conversation engine (its frontends are the built-in web page, the Telegram bridge, or any HTTP client). mnemo does no document work itself: at startup it asks this service which tools exist and offers them to the LLM; the files a tool produces are handed to whichever frontend follows the conversation (downloaded in the web page, sent as documents on Telegram).
 
 Built-in tools:
 
@@ -211,7 +211,7 @@ Restart, then send `/plugins` to the bot to see the discovered tools, and ask fo
 
 ### Configuration
 
-See [`.env.example`](.env.example). Main ones: `PLUGIN_TOKEN` (required; the server refuses to start without it unless `PLUGIN_ALLOW_ANONYMOUS=true`), `MAX_CONCURRENCY` (default 2), `TOOL_TIMEOUT`, `MAX_FILE_MB` (default 30; Telegram bots allow 50), `DOCX_CJK_FONT`, `PDF_CJK_FONT`, `IMAGE_*`.
+See [`.env.example`](.env.example). Main ones: `PLUGIN_TOKEN` (required; the server refuses to start without it unless `PLUGIN_ALLOW_ANONYMOUS=true`), `MAX_CONCURRENCY` (default 2), `TOOL_TIMEOUT`, `MAX_FILE_MB` (default 30; mnemo drops files over 40 MB), `DOCX_CJK_FONT`, `PDF_CJK_FONT`, `IMAGE_*`.
 
 ### Scheduled tasks
 
@@ -239,7 +239,7 @@ DEV_SSH_ROOT=/workspace/ai            # default working directory; the cwd argum
 DEV_SSH_MAX_TIMEOUT=300               # upper bound for one command, seconds
 DEV_SSH_MAX_OUTPUT_KB=32
 DEV_INBOX=inbox                       # files you send to the bot are stored in DEV_SSH_ROOT/inbox/
-DEV_UPLOAD_MAX_MB=20                  # largest accepted file (Telegram itself caps downloads at 20 MB)
+DEV_UPLOAD_MAX_MB=20                  # largest accepted file (mnemo itself takes at most 20 MB)
 ```
 
 - The dev container's host key is recorded at first use in `$DATA_DIR/dev_known_hosts`; a later mismatch is refused (delete the file if you recreated the container without persisting its host keys).
@@ -289,12 +289,12 @@ GET  /v1/tools
      "events": ["user_message", "turn_done"]}        # "events" is optional: which conversation events you want, see above
 
 POST /v1/tools/{name}
-  ← {"arguments": {...}, "context": {"chat": 123, "channel": "telegram"}}      # channel: "telegram" | "api"
+  ← {"arguments": {...}, "context": {"chat": 123, "channel": "api"}}      # chat: the conversation number, positive for a numeric key (a Telegram user ID), negative for a text key (the web page); channel is always "api" now
   → 200 {"text": "result for the model", "notify": "(optional) a line sent to the user at once, verbatim", "files": [{"name": "a.docx", "mime": "...", "data": "<base64>"}]}
   → non-200, or a body with "error": {"error": "reason for the model"}
 
 POST /v1/events                                                               # optional; only sent if you declared "events"
-  ← {"type": "turn_done", "chat": 123, "channel": "telegram", "at": "<RFC3339>", "tz": "America/Vancouver", "data": {...}}
+  ← {"type": "turn_done", "chat": 123, "channel": "api", "at": "<RFC3339>", "tz": "America/Vancouver", "data": {...}}
   → any 2xx (or 404 = not interested)
 ```
 
@@ -311,7 +311,7 @@ Tool names match `^[a-zA-Z][a-zA-Z0-9_-]{0,63}$` and must not collide with mnemo
 
 - **No images inside documents** (deliberate, see above). Images from `image_generate` are sent on their own.
 - It cannot yet **read** files the user sends (Word / PDF / Excel); that needs mnemo to accept incoming files first.
-- Excel formulas are not evaluated on the server; they calculate when opened in Excel / WPS (Telegram's preview shows blanks).
+- Excel formulas are not evaluated on the server; they calculate when opened in Excel / WPS (a chat app's built-in preview shows blanks).
 - PowerPoint uses pandoc's default template: plain layout, CJK font left to PowerPoint's fallback.
 - Verified: 53 tests on Ubuntu 24.04 (pandoc 3.1, TeX Live 2023, Python 3.12). **The Dockerfile and the GitHub Actions build have not actually been run**; watch the first build's log. `image_generate` was tested against a fake backend only, not a real image service.
 

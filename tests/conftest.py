@@ -23,7 +23,7 @@ def make_cfg(**env) -> Config:
 
 @pytest.fixture
 def ctx():
-    return Context(config=make_cfg(), chat=1, channel="telegram")
+    return Context(config=make_cfg(), chat=1, channel="api")
 
 
 class Client:
@@ -46,7 +46,7 @@ class Client:
             return e.code, json.loads(e.read() or b"{}")
 
     def call(self, name, args, **kw):
-        return self.req("POST", f"/v1/tools/{name}", {"arguments": args, "context": {"chat": 7, "channel": "telegram"}}, **kw)
+        return self.req("POST", f"/v1/tools/{name}", {"arguments": args, "context": {"chat": 7, "channel": "api"}}, **kw)
 
     @staticmethod
     def file(res, i=0) -> bytes:

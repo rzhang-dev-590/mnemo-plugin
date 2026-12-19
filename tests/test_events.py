@@ -40,9 +40,9 @@ def test_tool_list_announces_the_events_handlers_asked_for(server):
 def test_event_reaches_handlers_with_context(server):
     _, c = server()
     SEEN.clear()
-    code, raw = post(c, {"type": "user_message", "chat": 42, "channel": "telegram", "tz": "America/Vancouver", "data": {"kind": "text"}})
+    code, raw = post(c, {"type": "user_message", "chat": 42, "channel": "api", "tz": "America/Vancouver", "data": {"kind": "text"}})
     assert (code, raw) == (204, b"")
-    assert SEEN == [("user_message", 42, "telegram", "America/Vancouver", {"kind": "text"})]
+    assert SEEN == [("user_message", 42, "api", "America/Vancouver", {"kind": "text"})]
 
 
 def test_a_crashing_handler_is_invisible_to_mnemo_and_does_not_stop_the_others(server):

@@ -166,7 +166,7 @@ def inbox_server(server, tmp_path, monkeypatch):
 def _post_file(c, name, data, **kw):
     import base64
 
-    return c.req("POST", "/v1/files", {"name": name, "mime": "text/plain", "data": base64.b64encode(data).decode(), "context": {"chat": 7, "channel": "telegram"}}, **kw)
+    return c.req("POST", "/v1/files", {"name": name, "mime": "text/plain", "data": base64.b64encode(data).decode(), "context": {"chat": 7, "channel": "api"}}, **kw)
 
 
 def test_file_upload_saves_into_inbox_and_audits(inbox_server):

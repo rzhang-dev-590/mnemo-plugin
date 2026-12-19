@@ -55,7 +55,7 @@ class Config:
     dev_ssh_max_timeout: int = 300           # upper bound for a single command, seconds
     dev_ssh_max_output_kb: int = 32
     dev_inbox: str = "inbox"                 # where files sent to the bot land, relative to dev_ssh_root
-    dev_upload_max_mb: int = 20              # largest file accepted from the bot (Telegram itself caps downloads at 20 MB)
+    dev_upload_max_mb: int = 20              # largest file accepted from a frontend (mnemo itself accepts at most 20 MB)
     errors: list = field(default_factory=list)
 
     @classmethod
