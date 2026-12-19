@@ -121,19 +121,9 @@ def on_event(ev, ctx):     # ev: {"type","chat","channel","at","tz","data":{…}
 
 **任何语言**：只需实现下面三个 HTTP 接口，然后把它的地址加进 mnemo 的 `PLUGIN_URLS`（逗号分隔，可以有多个插件服务）。
 
-### 随附的个人工具（`extras/`）
+### 给自己的工具用的辅助库
 
-`extras/` 里有三个现成的"个人助理"模块，**不打进镜像**，需要哪个就挂载哪个（和你自己写的工具一样走 `EXTRA_TOOLS_DIR`，网页和 Telegram 通用）：
-
-| 文件 | 工具 | 说明 |
-|---|---|---|
-| `life.py` | `deadline_*`、`ledger_*` | 截止日期（提前提醒、重复、每日摘要由 mnemo 用自己的口吻发出、可选单向同步到 Nextcloud 日历、每次修改前自动备份）+ 记账（CSV、月报、银行/信用卡账单导入并去重）；续费类事项标记完成时自动记一笔支出 |
-| `mail.py` | `mail_list`、`mail_read`、`mail_send`、`mail_confirm`、`mail_drafts`、`mail_discard` | 只读 IMAP（正文标注为不可信内容）+ 带确认码的发信：确认码直接显示给用户（不经过模型），收件人必须在 `MAIL_SEND_ALLOW` 里，有每日上限 |
-| `ops.py` | `api_services`、`api_call`、`api_balance`、`usage_report`、`node_status` | 只能访问你配置的固定服务（https、密钥来自环境变量、允许名单、写操作限次并记日志；内置 AbuseIPDB 和 DeepSeek），余额低于阈值时通过 mnemo 提醒一次，mnemo 自身用量（`GET /v1/usage`），Prometheus 机器状态 |
-
-挂载：`./extra_tools` 里放 `life.py` / `mail.py` / `ops.py` 的副本，或在 compose 里额外挂 `./extras:/extra_tools:ro`。每个文件开头的注释列出了它读取的环境变量。后台任务（每日摘要、余额检查）随服务启动，需要 `MNEMO_URL` 和 `MNEMO_API_KEY`。
-
-`OWNER_MODE=shared`（默认）：网页和 Telegram 是同一个人，数据共用；`OWNER_MODE=chat`：每个对话各用各的数据。自己写工具时可以用 `from mnemo_plugin.kit import JsonStore, DailyLimit, trigger, background`（原子写入的 JSON 文件、每日次数、让 mnemo 立刻发一条消息、随服务启停的后台循环）和 `ctx.owner`。
+`OWNER_MODE=shared`（默认）：网页和 Telegram 是同一个人，数据共用；`OWNER_MODE=chat`：每个对话各用各的数据。自己写工具（放进 `EXTRA_TOOLS_DIR`，不用重新构建镜像）时可以用 `from mnemo_plugin.kit import JsonStore, DailyLimit, trigger, background`（原子写入的 JSON 文件、每日次数、让 mnemo 立刻发一条消息、随服务启停的后台循环）和 `ctx.owner`。后台任务需要 `MNEMO_URL` 和 `MNEMO_API_KEY`。
 
 ### 协议（v1）
 
@@ -293,19 +283,9 @@ Types: `user_message` (the user wrote, `data.kind`), `turn_done` (a turn finishe
 
 **Any language**: implement the three HTTP endpoints below and add the URL to mnemo's `PLUGIN_URLS` (comma-separated; several plugin servers are fine).
 
-### Bundled personal tools (`extras/`)
+### Helpers for your own tools
 
-`extras/` holds three ready-made "personal assistant" modules. They are **not baked into the image**; mount the ones you want like any of your own tools (`EXTRA_TOOLS_DIR`). They work from the web page and from Telegram alike.
-
-| File | Tools | What it does |
-|---|---|---|
-| `life.py` | `deadline_*`, `ledger_*` | Deadlines (reminders N days ahead, repeats, a daily digest that mnemo delivers in its own voice, optional one-way Nextcloud calendar mirror, automatic backup before every change) and a ledger (CSV, monthly reports, bank/credit-card statement import with de-duplication). Marking a renewal done records its amount as an expense |
-| `mail.py` | `mail_list`, `mail_read`, `mail_send`, `mail_confirm`, `mail_drafts`, `mail_discard` | Read-only IMAP (message text is labelled untrusted) and sending with a confirmation code shown to the user directly, not through the model; recipients must match `MAIL_SEND_ALLOW`; daily limit |
-| `ops.py` | `api_services`, `api_call`, `api_balance`, `usage_report`, `node_status` | Fixed external services only (https, key from the environment, allow-list, writes limited per day and logged; AbuseIPDB and DeepSeek built in), a one-time alert through mnemo when a balance drops below a threshold, mnemo's own usage (`GET /v1/usage`), Prometheus host status |
-
-Mount: put copies of `life.py` / `mail.py` / `ops.py` in `./extra_tools`, or mount `./extras:/extra_tools:ro`. The comment at the top of each file lists the environment variables it reads. Background jobs (daily digest, balance check) start with the server and need `MNEMO_URL` and `MNEMO_API_KEY`.
-
-`OWNER_MODE=shared` (default): the web page and Telegram are the same person and share data; `OWNER_MODE=chat`: each conversation keeps its own. For your own tools: `from mnemo_plugin.kit import JsonStore, DailyLimit, trigger, background` (atomically written JSON, per-day counters, make mnemo send a message now, background loops started and stopped with the server) and `ctx.owner`.
+`OWNER_MODE=shared` (default): the web page and Telegram are the same person and share data; `OWNER_MODE=chat`: each conversation keeps its own. In your own tools (drop them into `EXTRA_TOOLS_DIR`, no image rebuild) you can use `from mnemo_plugin.kit import JsonStore, DailyLimit, trigger, background` (atomically written JSON, per-day counters, make mnemo send a message now, background loops started and stopped with the server) and `ctx.owner`. Background jobs need `MNEMO_URL` and `MNEMO_API_KEY`.
 
 ### Protocol (v1)
 
