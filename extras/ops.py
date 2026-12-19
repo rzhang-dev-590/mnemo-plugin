@@ -15,7 +15,7 @@ API_SERVICES_FILE is JSON:
                  "balance": {"path": "/v1/balance", "value": "data.balance", "currency": "data.currency", "alert_below": 5}}}
 Allow patterns are matched against "METHOD /path" with shell-style wildcards; "*" also matches "/", so "GET /v1/*" covers "/v1/a/b".
 Environment: API_ALLOW_HTTP=1 (allow http:// base URLs, for services on your own network), ABUSEIPDB_API_KEY,
-ABUSEIPDB_REPORT_DAILY=5, ABUSEIPDB_NEVER_REPORT=comma list of IPs/networks, DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL,
+ABUSEIPDB_REPORT_DAILY=5, ABUSEIPDB_NEVER_REPORT=comma list of IPs/networks, DEEPSEEK_API_KEY (default: LLM_API_KEY when LLM_BASE_URL is DeepSeek), DEEPSEEK_BASE_URL,
 BALANCE_ALERT_BELOW, BALANCE_CHECK_MINUTES=60, BALANCE_CURRENCY, PROM_URL, PROM_USER, PROM_PASS, PROM_HIDE, PROM_ALLOW_HTTP, PROM_TIMEOUT,
 USAGE_TZ (day boundary for usage_report; default SCHEDULE_TZ, then UTC), PRICE_* are read by mnemo itself.
 """
@@ -48,12 +48,19 @@ _audit_lock = threading.Lock()
 
 # ------------------------------------------------------------------------------------------------------ services
 
+def _deepseek_key_env() -> str:
+    """DEEPSEEK_API_KEY, or mnemo's own LLM_API_KEY when it already talks to DeepSeek (one .env shared by both containers)."""
+    if not env("DEEPSEEK_API_KEY") and "deepseek" in env("LLM_BASE_URL"):
+        return "LLM_API_KEY"
+    return "DEEPSEEK_API_KEY"
+
+
 def builtin_services() -> dict:
     return {
         "abuseipdb": {"base_url": "https://api.abuseipdb.com/api/v2", "key_env": "ABUSEIPDB_API_KEY", "header": "Key", "prefix": "",
                       "allow": ["GET /check", "GET /blacklist", "POST /report"], "write_daily_limit": env_int("ABUSEIPDB_REPORT_DAILY", 5),
                       "description": "AbuseIPDB：GET /check?ipAddress=… 查 IP 信誉；POST /report（ip, categories, comment）举报"},
-        "deepseek": {"base_url": env("DEEPSEEK_BASE_URL", "https://api.deepseek.com"), "key_env": "DEEPSEEK_API_KEY", "header": "Authorization",
+        "deepseek": {"base_url": env("DEEPSEEK_BASE_URL", "https://api.deepseek.com"), "key_env": _deepseek_key_env(), "header": "Authorization",
                      "prefix": "Bearer ", "allow": ["GET /user/balance"], "write_daily_limit": 0, "description": "DeepSeek 账户余额",
                      "balance": {"path": "/user/balance", "value": "balance_infos.0.total_balance", "currency": "balance_infos.0.currency",
                                  "alert_below": float(env("BALANCE_ALERT_BELOW", "0") or 0)}},
@@ -324,7 +331,7 @@ def fetch_usage(cfg: Config) -> dict:
 
 def _utz(cfg: Config) -> ZoneInfo:
     try:
-        return ZoneInfo(env("USAGE_TZ") or cfg.schedule_tz or "UTC")
+        return ZoneInfo(env("USAGE_TZ") or cfg.schedule_tz or env("TZ") or "UTC")
     except Exception:
         return ZoneInfo("UTC")
 

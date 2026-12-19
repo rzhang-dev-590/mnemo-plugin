@@ -11,7 +11,7 @@ conversation as the same person; OWNER_MODE=chat keeps a separate list per conve
 Environment (all optional):
   LIFE_DIGEST_TIME=08:00       when the daily digest is sent (in SCHEDULE_TZ / the user's time zone). DEADLINE_DIGEST_TIME also works.
   LIFE_NO_DIGEST=1             never send the digest (DEADLINE_NO_THREAD=1 also works)
-  LIFE_TZ                      time zone for dates and the digest when mnemo does not send one (default SCHEDULE_TZ, then UTC)
+  LIFE_TZ                      time zone for dates and the digest when mnemo does not send one (default SCHEDULE_TZ, then TZ, then UTC)
   LEDGER_CURRENCY=CAD          default currency;   LEDGER_CATEGORIES_FILE  JSON {"category": ["keyword", ...]} for statement import
   NEXTCLOUD_URL, NEXTCLOUD_USER, NEXTCLOUD_APP_PASSWORD, NEXTCLOUD_LOGIN, NEXTCLOUD_CALENDAR, NEXTCLOUD_USER_AGENT
   NEXTCLOUD_BACKUP_REQUIRED=1  refuse to change anything when the calendar cannot be copied first (default on)
@@ -50,7 +50,7 @@ MAX_ITEMS = 500
 # ------------------------------------------------------------------------------------------------------ helpers
 
 def tz_name(cfg: Config, ctx: Context | None = None) -> str:
-    return (ctx.tz if ctx and ctx.tz else "") or env("LIFE_TZ") or cfg.schedule_tz or "UTC"
+    return (ctx.tz if ctx and ctx.tz else "") or env("LIFE_TZ") or cfg.schedule_tz or env("TZ") or "UTC"
 
 
 def today_in(tz: str) -> dt.date:

@@ -7,9 +7,10 @@ Recipients must match MAIL_SEND_ALLOW, and there is a daily limit.
 
 Environment:
   MAIL_USER, MAIL_PASSWORD (an app password), MAIL_IMAP_HOST[:MAIL_IMAP_PORT=993], MAIL_SMTP_HOST[:MAIL_SMTP_PORT=465 (SSL) or 587 (STARTTLS)]
-  MAIL_FROM            the From address (default MAIL_USER)
-  MAIL_SEND_ALLOW      comma list of addresses or @domains that may be written to; empty = sending disabled
-  MAIL_SEND_DAILY=5    messages per UTC day;   MAIL_DRAFT_TTL_MIN=30  minutes a draft stays valid
+  MAIL_FROM            the From address (default MAIL_USER);  MAIL_FROM_NAME  the display name shown with it
+  MAIL_SEND_ALLOW      comma list of addresses or @domains that may be written to; "*" = anyone (the code is still needed); empty = sending disabled
+  MAIL_SEND_DAILY=5    messages per UTC day (MAIL_SEND_DAILY_LIMIT also works);  MAIL_DRAFT_DAILY_LIMIT=20  drafts per UTC day
+  MAIL_DRAFT_TTL_MIN=30  minutes a draft stays valid
   MAIL_READ_MAX=6000   characters of one message returned
 """
 from __future__ import annotations
@@ -173,7 +174,15 @@ def _limits(cfg: Config) -> DailyLimit:
 def allowed(addr: str) -> bool:
     rules = [r.strip().lower() for r in env("MAIL_SEND_ALLOW").split(",") if r.strip()]
     a = addr.lower()
-    return any(a == r or (r.startswith("@") and a.endswith(r)) for r in rules)
+    return any(r == "*" or a == r or (r.startswith("@") and a.endswith(r)) for r in rules)
+
+
+def send_limit() -> int:
+    return env_int("MAIL_SEND_DAILY", env_int("MAIL_SEND_DAILY_LIMIT", 5))
+
+
+def draft_limit() -> int:
+    return env_int("MAIL_DRAFT_DAILY_LIMIT", 20)
 
 
 def _expire(d: dict) -> None:
@@ -194,9 +203,10 @@ def mail_send(args, ctx):
         raise ToolError(f"{to} 不在允许发送的名单里（MAIL_SEND_ALLOW）。要给新地址发信，请用户先在服务器配置里加上")
     code = f"{secrets.randbelow(10**6):06d}"
     did = secrets.token_hex(3)
+    _limits(ctx.config).take("drafts", draft_limit(), "今天写草稿的额度")
     with _drafts(ctx.config).update() as d:
         _expire(d)
-        if len(d) >= 5:
+        if len(d) >= max(5, draft_limit()):
             raise ToolError("待确认的草稿太多了，先 mail_discard 一些")
         d[did] = {"to": to, "subject": args["subject"], "body": args["body"], "code": code, "tries": 0, "chat": ctx.chat,
                   "expires": utcnow().timestamp() + env_int("MAIL_DRAFT_TTL_MIN", 30) * 60}
@@ -245,7 +255,7 @@ def mail_confirm(args, ctx):
         else:
             lim = _limits(ctx.config)
             try:
-                lim.take("sent", env_int("MAIL_SEND_DAILY", 5), "今天的发信额度")
+                lim.take("sent", send_limit(), "今天的发信额度")
                 _smtp_send(dr)
                 del d[str(args["id"])]
             except ToolError as e:
@@ -259,10 +269,11 @@ def mail_confirm(args, ctx):
 
 def _smtp_send(dr: dict) -> None:
     m = EmailMessage()
-    m["From"] = env("MAIL_FROM") or env("MAIL_USER")
+    addr = env("MAIL_FROM") or env("MAIL_USER")
+    m["From"] = email.utils.formataddr((env("MAIL_FROM_NAME"), addr)) if env("MAIL_FROM_NAME") else addr
     m["To"], m["Subject"] = dr["to"], dr["subject"]
     m["Date"] = email.utils.formatdate(localtime=False)
-    m["Message-ID"] = email.utils.make_msgid(domain=(m["From"].rpartition("@")[2] or "localhost").strip("> "))
+    m["Message-ID"] = email.utils.make_msgid(domain=(addr.rpartition("@")[2] or "localhost"))
     m.set_content(dr["body"])
     h, p = _host("MAIL_SMTP_HOST", "MAIL_SMTP_PORT", 465)
     ctxt = ssl.create_default_context()

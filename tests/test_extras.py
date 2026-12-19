@@ -608,3 +608,33 @@ def test_node_status_hides_hosts_and_reports_alerts(env, monkeypatch):
     monkeypatch.setenv("PROM_ALLOW_HTTP", "")
     assert "node_status" not in __import__("mnemo_plugin.registry", fromlist=["x"]).active_tools(mk(env).config)[0]
     srv.stop()
+
+
+def test_mail_star_allow_old_env_names_from_name_and_draft_limit(mailenv, monkeypatch):
+    monkeypatch.setenv("MAIL_SEND_ALLOW", "*")
+    monkeypatch.setenv("MAIL_SEND_DAILY_LIMIT", "1")
+    monkeypatch.setenv("MAIL_DRAFT_DAILY_LIMIT", "2")
+    monkeypatch.setenv("MAIL_FROM_NAME", "abuse-report")
+    ctx = mk(mailenv)
+    r = run("mail_send", {"to": "abuse@anywhere.example", "subject": "s", "body": "b"}, ctx)
+    run("mail_confirm", {"id": r.text.split()[1], "code": code_of(r.notify)}, ctx)
+    assert FakeSMTP.sent[0]["From"] == "abuse-report <me@x.org>"
+    r2 = run("mail_send", {"to": "a@b.example", "subject": "s", "body": "b"}, ctx)
+    with pytest.raises(ToolError, match="额度"):
+        run("mail_confirm", {"id": r2.text.split()[1], "code": code_of(r2.notify)}, ctx)
+    with pytest.raises(ToolError, match="草稿的额度"):
+        run("mail_send", {"to": "c@d.example", "subject": "s", "body": "b"}, ctx)
+
+
+def test_deepseek_uses_llm_key_and_tz_falls_back_to_env(api_env, monkeypatch):
+    ops = __import__("sys").modules["mnemo_extra_ops"]
+    life = __import__("sys").modules["mnemo_extra_life"]
+    monkeypatch.delenv("DEEPSEEK_API_KEY")
+    monkeypatch.setenv("LLM_BASE_URL", "https://api.deepseek.com")
+    monkeypatch.setenv("LLM_API_KEY", "shared")
+    assert ops.builtin_services()["deepseek"]["key_env"] == "LLM_API_KEY"
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "own")
+    assert ops.builtin_services()["deepseek"]["key_env"] == "DEEPSEEK_API_KEY"
+    monkeypatch.delenv("LIFE_TZ")
+    monkeypatch.setenv("TZ", "America/Vancouver")
+    assert life.tz_name(make_cfg()) == "America/Vancouver"
