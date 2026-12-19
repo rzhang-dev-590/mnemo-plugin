@@ -221,3 +221,26 @@ def dev_inbox(name: str, mime: str, data: bytes, ctx: Context) -> Result:
     kb = len(data) / 1024
     size = f"{kb / 1024:.1f} MB" if kb >= 1024 else f"{kb:.1f} KB"
     return Result(text=f"已保存到开发容器：{posixpath.join(inbox, final)}（{size}）")
+
+
+def fetch_inbox(cfg: Config, name: str, limit: int) -> bytes:
+    """The bytes of a file in the dev container's inbox (where files the user sent land); at most `limit` bytes are read.
+    Raises ToolError when dev_exec is not set up, the name is not a plain file name, the file is missing or too big."""
+    why = _available(cfg)
+    if why:
+        raise ToolError(f"读不了收件箱：{why}")
+    base = posixpath.basename(str(name).strip())
+    if not base or base.startswith(".") or any(ord(ch) < 32 for ch in base):
+        raise ToolError("文件名无效；用收到文件时提示的文件名")
+    inbox = resolve_cwd(cfg.dev_ssh_root, cfg.dev_inbox)
+    c = _connect(cfg)
+    try:
+        _, out, _ = c.exec_command(f"cd {shlex.quote(inbox)} && head -c {int(limit) + 1} -- {shlex.quote(base)}", timeout=30)
+        data = out.read()
+        if out.channel.recv_exit_status() != 0 or not data:
+            raise ToolError(f"收件箱里没有文件 {base}（或文件是空的）")
+    finally:
+        c.close()
+    if len(data) > limit:
+        raise ToolError(f"文件超过 {limit >> 20} MB 上限")
+    return data

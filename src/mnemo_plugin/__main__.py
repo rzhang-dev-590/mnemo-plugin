@@ -6,6 +6,7 @@ import sys
 import threading
 
 from .config import Config
+from .kit import start_background, stop_background
 from .loader import load_builtin, load_extra
 from .scheduler import Scheduler, get_store
 from .server import PluginServer
@@ -32,6 +33,8 @@ def main() -> int:
     if "schedule_add" in srv.tools:
         sched = Scheduler(get_store(cfg), cfg)
         sched.start()
+    for name in start_background(cfg):
+        log.info("background job: %s", name)
     if not cfg.token:
         log.warning("running WITHOUT authentication (PLUGIN_ALLOW_ANONYMOUS=true)")
 
@@ -43,6 +46,7 @@ def main() -> int:
     log.info("listening on %s:%d", cfg.host, cfg.port)
     srv.serve_forever()
     srv.server_close()
+    stop_background()
     if sched:
         sched.stop()
     return 0

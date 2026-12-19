@@ -4,6 +4,7 @@ import importlib
 import importlib.util
 import logging
 import pkgutil
+import sys
 from pathlib import Path
 
 log = logging.getLogger("mnemo_plugin")
@@ -28,7 +29,12 @@ def load_extra(directory: str) -> list[str]:
         try:
             spec = importlib.util.spec_from_file_location(f"mnemo_extra_{p.stem}", p)
             mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
+            sys.modules[spec.name] = mod       # dataclasses, pickling and tests look modules up by name
+            try:
+                spec.loader.exec_module(mod)
+            except BaseException:
+                sys.modules.pop(spec.name, None)
+                raise
             log.info("loaded extra tools from %s", p)
         except Exception as e:  # a broken user file must not take the server down
             errs.append(f"{p.name}: {type(e).__name__}: {e}")

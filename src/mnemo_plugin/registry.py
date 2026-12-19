@@ -35,6 +35,14 @@ class Context:
     channel: str = ""     # always "api" with current mnemo; older versions also sent "telegram"
     tz: str = ""          # the user's IANA time zone as configured in mnemo ("" = unknown)
 
+    @property
+    def owner(self) -> str:
+        """Whose data this call is about. One person uses mnemo from the web page and from Telegram, which are different
+        conversations, so by default everything is "me"; with OWNER_MODE=chat each conversation keeps its own data."""
+        if self.config.owner_mode == "chat":
+            return f"chat:{self.chat}" if self.chat is not None else "chat:"
+        return "me"
+
 
 @dataclass
 class Tool:

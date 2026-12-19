@@ -56,6 +56,7 @@ class Config:
     dev_ssh_max_output_kb: int = 32
     dev_inbox: str = "inbox"                 # where files sent to the bot land, relative to dev_ssh_root
     dev_upload_max_mb: int = 20              # largest file accepted from a frontend (mnemo itself accepts at most 20 MB)
+    owner_mode: str = "shared"               # "shared": every conversation is the same person (ledger, deadlines, ...); "chat": one set of data per conversation
     errors: list = field(default_factory=list)
 
     @classmethod
@@ -94,6 +95,7 @@ class Config:
         c.dev_ssh_max_output_kb = max(1, _int("DEV_SSH_MAX_OUTPUT_KB", 32, e))
         c.dev_inbox = e.get("DEV_INBOX", c.dev_inbox).strip().strip("/") or c.dev_inbox
         c.dev_upload_max_mb = max(1, _int("DEV_UPLOAD_MAX_MB", 20, e))
+        c.owner_mode = e.get("OWNER_MODE", "shared").strip().lower() or "shared"
         raw = e.get("IMAGE_EXTRA_BODY", "").strip()
         if raw:
             try:
@@ -117,6 +119,8 @@ class Config:
             errs.append("DEV_SSH_ROOT must be an absolute path")
         if ".." in self.dev_inbox.split("/"):
             errs.append("DEV_INBOX must not contain '..'")
+        if self.owner_mode not in ("shared", "chat"):
+            errs.append("OWNER_MODE must be shared or chat")
         if self.schedule_tz:
             try:
                 from zoneinfo import ZoneInfo
