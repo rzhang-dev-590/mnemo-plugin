@@ -370,3 +370,64 @@ def test_add_and_remove_send_a_direct_notice(server, tmp_path):
     assert st == 200 and "晨报" in res["notify"]
     st, res = c.req("POST", "/v1/tools/schedule_list", {"arguments": {}, "context": ctx})
     assert st == 200 and "notify" not in res
+
+
+def test_update_changes_fields_in_place(store):
+    t = add(store, prompt="读 /workspace/work/a.md", days=["mon", "fri"])
+    u, changed = store.update(t["id"], prompt="读 /home/ai/work/a.md", at="8:05")
+    assert changed == ["prompt", "time"]
+    assert u["id"] == t["id"] and u["chat"] == 42 and u["tz"] == "America/Vancouver" and u["days"] == ["mon", "fri"]
+    assert u["prompt"] == "读 /home/ai/work/a.md" and u["time"] == "08:05" and u["updated"]
+    assert store.list()[0] == u
+
+
+def test_update_switches_between_weekly_daily_and_one_off(store):
+    t = add(store, days=["mon"])
+    assert store.update("晨报", days=[])[0]["days"] is None
+    u, changed = store.update("晨报", on="2099-01-05")
+    assert u["date"] == "2099-01-05" and u["days"] is None and changed == ["date"]
+    u, _ = store.update("晨报", days=["sat", "sun"])
+    assert u["days"] == ["sat", "sun"] and u["date"] is None
+    with pytest.raises(ScheduleError, match="二选一"):
+        store.update("晨报", days=["mon"], on="2099-01-05")
+
+
+def test_update_validates_and_keeps_the_task_on_error(store, tmp_path):
+    add(store)
+    add(store, label="晚报")
+    for kw, msg in [(dict(at="25:00"), "时间"), (dict(days=["xyz"]), "无效"), (dict(on="2001-01-01"), "过去"),
+                    (dict(label="晚报"), "已经有"), (dict(prompt="  "), "不能为空"), (dict(prompt="给我晨报"), "没有任何改动")]:
+        with pytest.raises(ScheduleError, match=msg):
+            store.update("晨报", **kw)
+    assert ScheduleStore(tmp_path / "schedules.json").list()[0]["prompt"] == "给我晨报"
+    with pytest.raises(ScheduleError, match="没有找到"):
+        store.update("nope", at="9:00")
+
+
+def test_update_time_later_today_does_not_fire_twice(store):
+    add(store)
+    fired = []
+    s, clock = sched(store, utc(2026, 11, 9, 7, 30), fired.append)
+    s.tick()
+    store.update("晨报", at="9:00")
+    clock["t"] = utc(2026, 11, 9, 9, 0)
+    s.tick()
+    assert len(fired) == 1
+    clock["t"] = utc(2026, 11, 10, 9, 0)
+    s.tick()
+    assert len(fired) == 2 and fired[-1]["time"] == "09:00"
+
+
+def test_update_tool_end_to_end(tmp_path):
+    from mnemo_plugin.registry import all_tools
+
+    ctx = tool_ctx(tmp_path)
+    T = all_tools()
+    T["schedule_add"].func({"label": "晨报", "prompt": "搜索新闻写晨报", "time": "7:30"}, ctx)
+    r = T["schedule_update"].func({"target": "晨报", "time": "8:00", "days": ["mon", "tue"]}, ctx)
+    assert "时间、星期" in r.text and "08:00" in r.text and r.notify.startswith("✏️ 已修改定时任务「晨报」")
+    assert "每周 mon/tue 08:00" in T["schedule_list"].func({}, ctx).text
+    with pytest.raises(ToolError):
+        T["schedule_update"].func({"target": "晨报", "time": "99:00"}, ctx)
+    ok, _ = active_tools(make_cfg(MNEMO_URL="http://x", MNEMO_API_KEY="k", DATA_DIR=str(tmp_path)))
+    assert "schedule_update" in ok

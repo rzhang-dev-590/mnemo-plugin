@@ -97,7 +97,9 @@ class ScheduleStore:
 
     # ------------------------------------------------------------------------------------------ operations
 
-    def add(self, *, label: str, prompt: str, at: str, days: list[str] | None, on: str | None, tz: str, chat: int | None) -> dict:
+    @staticmethod
+    def _check(label: str, prompt: str, at: str, days: list[str] | None, on: str | None, tz: str) -> tuple:
+        """Validate and normalise one task's fields; raises ScheduleError. Shared by add and update."""
         label, prompt = (label or "").strip(), (prompt or "").strip()
         if not label or not prompt:
             raise ScheduleError("label 和 prompt 都不能为空")
@@ -116,6 +118,8 @@ class ScheduleStore:
             days = [d for d in DAYS if d in days]
             if len(days) == 7:
                 days = None
+        else:
+            days = None
         if on:
             try:
                 d = date.fromisoformat(on)
@@ -124,6 +128,10 @@ class ScheduleStore:
             hh, mm = map(int, at.split(":"))
             if datetime.combine(d, time(hh, mm), zone) <= datetime.now(zone):
                 raise ScheduleError("这个时间已经过去了")
+        return label, prompt, at, days, on or None
+
+    def add(self, *, label: str, prompt: str, at: str, days: list[str] | None, on: str | None, tz: str, chat: int | None) -> dict:
+        label, prompt, at, days, on = self._check(label, prompt, at, days, on, tz)
         with self.lock:
             if len(self.tasks) >= MAX_TASKS:
                 raise ScheduleError(f"定时任务已达上限 {MAX_TASKS} 个，请先删除不用的")
@@ -133,28 +141,61 @@ class ScheduleStore:
             tid = secrets.token_hex(2)
             while tid in ids:
                 tid = secrets.token_hex(2)
-            task = {"id": tid, "label": label, "prompt": prompt, "time": at, "days": days, "date": on or None,
+            task = {"id": tid, "label": label, "prompt": prompt, "time": at, "days": days, "date": on,
                     "tz": tz or "UTC", "chat": chat, "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                     "last_fired": None, "last_error": None}
             self.tasks.append(task)
             self.save()
             return dict(task)
 
-    def remove(self, target: str) -> list[dict]:
+    def _find(self, target: str) -> dict:
         target = (target or "").strip()
         if not target:
             raise ScheduleError("需要 id 或名称")
+        hit = [t for t in self.tasks if t["id"] == target] or [t for t in self.tasks if t["label"] == target]
+        if not hit:
+            hit = [t for t in self.tasks if target in t["label"]]
+        if not hit:
+            raise ScheduleError(f"没有找到「{target}」；用 schedule_list 看现有任务")
+        if len(hit) > 1:
+            raise ScheduleError("匹配到多个任务：" + "、".join(f"{t['label']}({t['id']})" for t in hit) + "；请用 id")
+        return hit[0]
+
+    def update(self, target: str, *, label: str | None = None, prompt: str | None = None, at: str | None = None,
+               days: list[str] | None = None, on: str | None = None) -> tuple[dict, list[str]]:
+        """Change some fields of one task in place; id, conversation, time zone and history are kept.
+        Fields left as None stay as they are. Giving `days` turns a one-off into a weekly/daily task ([] = every day);
+        giving `on` turns it into a one-off. Returns (the task after the change, names of the fields that changed).
+        A task that already ran today is not run again today because its time moved."""
+        if days is not None and on is not None:
+            raise ScheduleError("days 和 date 只能二选一")
         with self.lock:
-            hit = [t for t in self.tasks if t["id"] == target] or [t for t in self.tasks if t["label"] == target]
-            if not hit:
-                hit = [t for t in self.tasks if target in t["label"]]
-            if not hit:
-                raise ScheduleError(f"没有找到「{target}」；用 schedule_list 看现有任务")
-            if len(hit) > 1:
-                raise ScheduleError("匹配到多个任务：" + "、".join(f"{t['label']}({t['id']})" for t in hit) + "；请用 id")
-            self.tasks = [t for t in self.tasks if t is not hit[0]]
+            t = self._find(target)
+            new_days, new_on = t.get("days"), t.get("date")
+            if days is not None:
+                new_days, new_on = days, None
+            if on is not None:
+                new_days, new_on = None, on
+            fields = self._check(t["label"] if label is None else label, t["prompt"] if prompt is None else prompt,
+                                 t["time"] if at is None else at, new_days, new_on, t.get("tz", "UTC"))
+            if fields[0] != t["label"] and any(o["label"] == fields[0] for o in self.tasks if o is not t):
+                raise ScheduleError(f"已经有名为「{fields[0]}」的定时任务；换个名字")
+            changed = [k for k, v in zip(("label", "prompt", "time", "days", "date"), fields) if t.get(k) != v]
+            if not changed:
+                raise ScheduleError("没有任何改动（新值和现在一样）")
+            for k, v in zip(("label", "prompt", "time", "days", "date"), fields):
+                t[k] = v
+            t["updated"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            t["last_error"] = None
             self.save()
-            return [hit[0]]
+            return dict(t), changed
+
+    def remove(self, target: str) -> list[dict]:
+        with self.lock:
+            hit = self._find(target)
+            self.tasks = [t for t in self.tasks if t is not hit]
+            self.save()
+            return [hit]
 
     def record(self, task: dict, ok: bool, detail: str = "") -> None:
         """Remember a final outcome (the caller saves). Transient failures that will be retried are not recorded."""

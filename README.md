@@ -18,7 +18,7 @@
 | `pdf_create` | Markdown → PDF（XeLaTeX，中文、公式、代码块、目录） | pandoc + XeLaTeX |
 | `latex_create` | 编译完整 `.tex`（xelatex / lualatex / pdflatex），失败时把日志里的错误返回给模型重试，成功时 PDF 与源码一起发出 | TeX Live |
 | `image_generate` | 调用 OpenAI 兼容的 `/images/generations`（本地 Stable Diffusion / FLUX 网关等） | 需要你自己有图像后端 |
-| `schedule_add` / `schedule_list` / `schedule_remove` | 定时任务：对 bot 说“每天 7:30 给我发晨报，内容是……”，它自己建；说“取消晨报”就删。到点由本服务调用 mnemo 的 `/v1/trigger`，bot 带着记忆、搜索和其它工具完成任务，结果发回创建任务的那个对话（网页、Telegram 都行） | mnemo 开启 API（`MNEMO_URL`、`MNEMO_API_KEY`）+ 数据卷 |
+| `schedule_add` / `schedule_list` / `schedule_update` / `schedule_remove` | 定时任务：对 bot 说“每天 7:30 给我发晨报，内容是……”，它自己建；说“晨报改到 8 点”就改；说“取消晨报”就删。到点由本服务调用 mnemo 的 `/v1/trigger`，bot 带着记忆、搜索和其它工具完成任务，结果发回创建任务的那个对话（网页、Telegram 都行） | mnemo 开启 API（`MNEMO_URL`、`MNEMO_API_KEY`）+ 数据卷 |
 | `dev_exec` | 通过 SSH 在你的开发容器里执行一条命令（编译、跑测试、处理文件），返回退出码和输出；每次调用都写审计日志 | `DEV_SSH_HOST` + 私钥 + paramiko（镜像已带） |
 
 DeepSeek 没有图像生成模型，所以 `image_generate` 只有在设置了 `IMAGE_BASE_URL` 时才出现。缺少依赖的工具不会出现在列表里，原因见 `GET /healthz`。
@@ -66,7 +66,7 @@ SCHEDULE_TZ=                      # 可选；留空则用 mnemo 的 TZ（每次�
 SCHEDULE_GRACE_MIN=120            # 服务停机错过的任务，在这个窗口内补发，超过就跳过
 ```
 
-任务存在 `$DATA_DIR/schedules.json`（原子写入）。支持“每天”、“每周几”、“某天一次”，精度到分钟，最多 20 个；mnemo 暂时连不上时指数退避重试，4xx（如密钥错误）不重试并记在 `last_error`（`schedule_list` 可见）。**到点跑的 prompt 是模型当时写下的**，其中可能混入网页里的注入内容，所以建任务后用 `schedule_list` 看一眼完整指令。
+任务存在 `$DATA_DIR/schedules.json`（原子写入）。支持“每天”、“每周几”、“某天一次”，精度到分钟，最多 20 个；`schedule_update` 原地修改名称、指令、时间、星期或日期（id、所属对话和时区不变，今天已执行过的改时间后不会再执行一次）；mnemo 暂时连不上时指数退避重试，4xx（如密钥错误）不重试并记在 `last_error`（`schedule_list` 可见）。**到点跑的 prompt 是模型当时写下的**，其中可能混入网页里的注入内容，所以建任务后用 `schedule_list` 看一眼完整指令。
 
 ### 在开发容器里执行命令（`dev_exec`）
 
@@ -229,7 +229,7 @@ SCHEDULE_TZ=                      # optional; empty = mnemo's TZ (sent with ever
 SCHEDULE_GRACE_MIN=120            # a task missed while this server was down is still run within this window, else skipped
 ```
 
-Tasks live in `$DATA_DIR/schedules.json` (atomic writes). Daily, weekly (chosen weekdays) or one-off, minute precision, at most 20. If mnemo is unreachable the call is retried with exponential backoff; 4xx (e.g. wrong key) is not retried and shows up as `last_error` in `schedule_list`. **The prompt that runs is whatever the model wrote at creation time** and may contain text injected from a web page, so check the full instruction with `schedule_list` after creating a task.
+Tasks live in `$DATA_DIR/schedules.json` (atomic writes). Daily, weekly (chosen weekdays) or one-off, minute precision, at most 20. `schedule_update` changes the label, prompt, time, weekdays or date in place (id, conversation and time zone are kept; a task that already ran today does not run again today because its time moved). If mnemo is unreachable the call is retried with exponential backoff; 4xx (e.g. wrong key) is not retried and shows up as `last_error` in `schedule_list`. **The prompt that runs is whatever the model wrote at creation time** and may contain text injected from a web page, so check the full instruction with `schedule_list` after creating a task.
 
 ### Running commands in a dev container (`dev_exec`)
 

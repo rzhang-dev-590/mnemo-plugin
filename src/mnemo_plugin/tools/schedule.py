@@ -1,4 +1,4 @@
-"""schedule_add / schedule_list / schedule_remove: let the user set up recurring tasks by talking to the bot."""
+"""schedule_add / schedule_list / schedule_update / schedule_remove: let the user manage recurring tasks by talking to the bot."""
 from __future__ import annotations
 
 import os
@@ -71,3 +71,31 @@ def schedule_remove(args: dict, ctx: Context) -> Result:
         raise ToolError(str(e)) from None
     return Result(text=f"已删除「{gone[0]['label']}」。（系统已经通知用户，简短回应即可。）",
                   notify=f"🗑 已删除定时任务「{gone[0]['label']}」")
+
+
+_FIELD_NAMES = {"label": "名称", "prompt": "指令", "time": "时间", "days": "星期", "date": "日期"}
+
+
+@tool("schedule_update",
+      "修改一个已有的定时任务（名称、指令、时间、星期或日期），id、所属对话和时区不变。target 填任务名称或 id（见 schedule_list）。"
+      "只填要改的字段，没填的保持原样。改指令时 prompt 要给出修改后的完整指令（不是只给改动的部分）。"
+      "days 给 [] 表示改为每天；给 date 表示改为只执行一次。今天已经执行过的任务，改了时间也不会在今天再执行一次。"
+      "用户说“把晨报改到 8 点”“把某任务里的路径换成……”之类时使用，不要删掉再重建。",
+      {"type": "object", "properties": {
+          "target": {"type": "string", "description": "任务名称或 id"},
+          "label": {"type": "string", "maxLength": MAX_LABEL, "description": "新名称"},
+          "prompt": {"type": "string", "maxLength": MAX_PROMPT, "description": "修改后的完整指令"},
+          "time": {"type": "string", "description": "新时间 HH:MM，24 小时制"},
+          "days": {"type": "array", "items": {"type": "string", "enum": DAYS}, "description": "新的星期；[] = 每天"},
+          "date": {"type": "string", "description": "改为只执行一次的日期 YYYY-MM-DD；与 days 二选一"},
+      }, "required": ["target"]},
+      available=_available)
+def schedule_update(args: dict, ctx: Context) -> Result:
+    try:
+        t, changed = get_store(ctx.config).update(args["target"], label=args.get("label"), prompt=args.get("prompt"),
+                                                  at=args.get("time"), days=args.get("days"), on=args.get("date"))
+    except ScheduleError as e:
+        raise ToolError(str(e)) from None
+    what = "、".join(_FIELD_NAMES[k] for k in changed)
+    return Result(text=f"已修改（{what}）：\n" + describe(t) + "\n（系统已经通知用户，简短回应即可。）",
+                  notify=f"✏️ 已修改定时任务「{t['label']}」（{what}）\n" + describe(t))
